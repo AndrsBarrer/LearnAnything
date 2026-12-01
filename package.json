@@ -4,7 +4,10 @@
   "scripts": {
     "dev": "node scripts/check-node.cjs && tsx server/index.ts",
     "smoke": "node scripts/check-node.cjs && tsx scripts/smoke.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "app": "bash scripts/app.sh",
+    "app:install": "bash scripts/install-desktop.sh",
+    "app:uninstall": "bash scripts/install-desktop.sh --uninstall"
   },
   "keywords": [],
   "author": "",
