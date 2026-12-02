@@ -52,7 +52,7 @@ export function quizForm(box: HTMLElement, quiz: PublicQuiz, o: QuizOpts) {
     try {
       const { jobId } = await api(`/courses/${o.slug}/quizzes/${quiz.id}/submit`, { body: { answers } });
       const r: GradeResult = await followJob(jobId, e => {
-        if (e.t === 'progress' && e.phase === 'grading') status.replaceChildren(spinner(`Claude is grading ${e.count} written answer(s) against the rubric…`));
+        if (e.t === 'progress' && e.phase === 'grading') status.replaceChildren(spinner(`Grading ${e.count} written answer${e.count === 1 ? '' : 's'}…`));
       });
       status.replaceChildren();
       submit.remove();
@@ -103,25 +103,33 @@ export async function renderNodeQuiz(box: HTMLElement, slug: string, nodeId: str
     const quiz = r.quiz ?? await followJob(r.jobId!, () => {});
     const body = h('div');
     const result = h('div');
-    box.replaceChildren(head(`${quiz.questions.length} questions · pass at 70%`), body, result);
-    quizForm(body, quiz, {
-      slug,
-      onGraded: ({ attempt, unlocked }) => {
-        result.replaceChildren(h('div', { class: 'result' },
-          ring(attempt.score, 112, 6, attempt.passed ? 'var(--sage)' : 'var(--accent)'),
-          h('div', {},
-            h('h3', {}, attempt.passed ? 'Mastered.' : 'Not quite there yet.'),
-            h('p', {}, attempt.passed ? 'It’ll come back in review so it sticks.' : 'Weak spots saved for review.'),
-            unlocked.length ? h('p', {}, 'Unlocked: ', ...unlocked.flatMap((u, i) => [i ? ', ' : '', h('a', { href: `#/c/${slug}/n/${u.id}` }, u.title)])) : '',
-            attempt.weakConcepts.length ? h('div', { class: 'kc', style: 'margin-top:8px' }, ...attempt.weakConcepts.map(c => h('span', {}, c))) : '',
-            h('div', { class: 'actions' },
-              !attempt.passed ? h('button', { class: 'btn btn-accent', onclick: (e: Event) => { (e.currentTarget as HTMLElement).remove(); explainAgain(result, slug, attempt.quizId); } }, icon('sparkle', 15), 'Re-explain what I missed') : '',
-              unlocked[0] ? h('a', { class: 'btn btn-primary', href: `#/c/${slug}/n/${unlocked[0].id}` }, 'Next step', icon('arrowRight', 15)) : '',
-              h('button', { class: 'btn', onclick: () => renderNodeQuiz(box, slug, nodeId, true) }, icon('refresh', 15), 'New questions'),
-              h('a', { class: 'btn btn-ghost', href: `#/c/${slug}` }, 'Back to map')))));
-        result.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      },
-    });
+    const retry = h('div');
+    box.replaceChildren(head(`${quiz.questions.length} questions · pass at 70%`), body, result, retry);
+    // Same questions, answers cleared; "New questions" writes a fresh quiz instead.
+    const start = () => {
+      result.replaceChildren(); retry.replaceChildren();
+      quizForm(body, quiz, { slug, onGraded });
+    };
+    const onGraded = ({ attempt, unlocked }: GradeResult) => {
+      result.replaceChildren(h('div', { class: 'result' },
+        ring(attempt.score, 112, 6, attempt.passed ? 'var(--sage)' : 'var(--accent)'),
+        h('div', {},
+          h('h3', {}, attempt.passed ? 'Mastered.' : 'Not quite there yet.'),
+          h('p', {}, attempt.passed ? 'It’ll come back in review so it sticks.' : 'Weak spots saved for review.'),
+          unlocked.length ? h('p', {}, 'Unlocked: ', ...unlocked.flatMap((u, i) => [i ? ', ' : '', h('a', { href: `#/c/${slug}/n/${u.id}` }, u.title)])) : '',
+          attempt.weakConcepts.length ? h('div', { class: 'kc', style: 'margin-top:8px' }, ...attempt.weakConcepts.map(c => h('span', {}, c))) : '',
+          h('div', { class: 'actions' },
+            !attempt.passed ? h('button', { class: 'btn btn-accent', onclick: (e: Event) => { (e.currentTarget as HTMLElement).remove(); explainAgain(result, slug, attempt.quizId); } }, icon('sparkle', 15), 'Re-explain what I missed') : '',
+            unlocked[0] ? h('a', { class: 'btn btn-primary', href: `#/c/${slug}/n/${unlocked[0].id}` }, 'Next step', icon('arrowRight', 15)) : '',
+            h('a', { class: 'btn btn-ghost', href: `#/c/${slug}` }, 'Back to map')))));
+      // After the answers have been reviewed, the last thing on the page asks to try again.
+      retry.replaceChildren(h('div', { class: 'quiz-retry appear' },
+        h('div', { class: 'ask' }, h('h3', {}, 'Want to try again?'), h('p', {}, 'Retake these questions with your answers cleared, or get a new set.')),
+        h('button', { class: `btn ${attempt.passed ? '' : 'btn-primary'}`, onclick: () => { start(); box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, icon('refresh', 15), 'Try again'),
+        h('button', { class: 'btn', onclick: () => renderNodeQuiz(box, slug, nodeId, true) }, 'New questions')));
+      result.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    start();
   } catch (e) {
     box.replaceChildren(head(''), errorBox((e as Error).message, () => renderNodeQuiz(box, slug, nodeId, fresh)));
   }

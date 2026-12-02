@@ -463,6 +463,10 @@ details.quiet[open] > summary { margin-bottom: var(--s3); }
 .result h3 { font: 400 27px/1.2 var(--serif); letter-spacing: -.01em; }
 .result p { margin: 6px 0; color: var(--muted); font-size: 14.5px; }
 .result .actions { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s4); }
+.quiz-retry { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.quiz-retry .ask { flex: 1 1 280px; margin-right: var(--s3); }
+.quiz-retry h3 { font: 400 22px/1.2 var(--serif); letter-spacing: -.01em; }
+.quiz-retry p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
 .remediation { margin-top: var(--s4); padding: var(--s5) var(--s6); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); font-size: 17px; }
 .inline-quiz .q { grid-template-columns: 30px 1fr; padding: var(--s4) 0; }
 .inline-quiz .q .num { font-size: 22px; }
