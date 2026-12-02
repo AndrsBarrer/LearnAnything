@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "node scripts/check-node.cjs && tsx server/index.ts",
     "smoke": "node scripts/check-node.cjs && tsx scripts/smoke.ts",
+    "selftest": "node scripts/check-node.cjs && tsx scripts/selftest.ts",
     "typecheck": "tsc -p .",
     "app": "bash scripts/app.sh",
     "app:install": "bash scripts/install-desktop.sh",

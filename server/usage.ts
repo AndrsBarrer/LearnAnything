@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import type { JobCtx } from './jobs.js';
+import { allowedMode } from './plans.js';
 
 export type Mode = 'lean' | 'balanced' | 'full';
 export interface JobScope { slug?: string; kind: string; waitOnLimit?: boolean; ctx?: JobCtx }
@@ -25,13 +26,13 @@ export function saveSettings(s: { mode: Mode }) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS, JSON.stringify(s, null, 2));
 }
-/** The mode for the current job: the course's own mode if it has one, else the global setting. */
+/** The mode for the current job: the course's own mode if it has one, else the global setting (within what the plan includes). */
 export function currentMode(): Mode {
   const slug = scope.getStore()?.slug;
   if (slug) {
-    try { const m = JSON.parse(fs.readFileSync(path.join(DATA_DIR, slug, 'course.json'), 'utf8')).mode; if (m) return m; } catch {}
+    try { const m = JSON.parse(fs.readFileSync(path.join(DATA_DIR, slug, 'course.json'), 'utf8')).mode; if (m) return allowedMode(m); } catch {}
   }
-  return getSettings().mode;
+  return allowedMode(getSettings().mode);
 }
 
 // ---------- per-call usage ----------

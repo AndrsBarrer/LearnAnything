@@ -4,8 +4,13 @@ import { store } from './store.js';
 import { buildTree, normalizeNodes } from './tree.js';
 import type { Tree, TreeNode } from './types.js';
 import { currentMode } from './usage.js';
+import { VERIFY_UPFRONT } from './config.js';
+import { publish } from './library.js';
 
-/** Check the given steps in the background (Lean mode's "check ahead"). */
+/** Whether new courses are checked step by step as the learner advances (the default in every mode). */
+export const checksAsYouGo = () => !VERIFY_UPFRONT || currentMode() === 'lean';
+
+/** Check the given steps in the background ("check ahead" while the learner studies). */
 export function checkAhead(slug: string, ids: string[], force = false) {
   for (const id of ids) {
     startJob('check', `check-${slug}-${id}`, async ctx => { validateModule ??= await import('./validate.js'); return validateModule.checkNode(slug, id, ctx, { force }); }, { slug, waitOnLimit: true });
@@ -88,11 +93,11 @@ export function startPipeline(slug: string, opts: { replan?: boolean; full?: boo
         else if (n === null) { tree = store.tree(slug)!; tree.firstStepSources = []; store.saveTree(slug, tree); } // fast lane already tried
       }
     }
-    // Lean: don't check the whole path up front. Step 1 is checked (above, or now), the steps
-    // right after it are checked in the background, and every other step when it's reached.
-    if (currentMode() === 'lean' && !opts.full && tree!.stage !== 'validated') {
+    // Check as you go: don't check the whole path up front. Step 1 is checked (above, or now), the
+    // steps right after it are checked in the background, and every other step when it's reached.
+    if (checksAsYouGo() && !opts.full && tree!.stage !== 'validated') {
       tree = store.tree(slug)!;
-      for (const n of tree.nodes) if (n.verification.status === 'pending') n.verification.notes = ['Not checked yet: Lean mode checks each step when you reach it.'];
+      for (const n of tree.nodes) if (n.verification.status === 'pending') n.verification.notes = ['Not checked yet: each step is checked when you reach it.'];
       tree.stage = 'validated';
       tree.validation = { mode: 'on-demand', rounds: 0, changeLog: [], removedIds: [], finishedAt: new Date().toISOString() };
       store.saveTree(slug, tree);
@@ -103,6 +108,7 @@ export function startPipeline(slug: string, opts: { replan?: boolean; full?: boo
         checkAhead(slug, validateModule.nextSteps(store.tree(slug)!, first));
       }
       store.touch(slug);
+      publish(slug);
       return { stage: 'validated', nodes: tree.nodes.length, mode: 'on-demand' };
     }
     if (tree!.stage !== 'validated' || opts.full) {
@@ -116,6 +122,7 @@ export function startPipeline(slug: string, opts: { replan?: boolean; full?: boo
     if (lesson && node && node.verification.round > 1) ctx.log(`Note: “${node.title}” changed during checking after its lesson was written. Use “Rewrite lesson” if it looks off.`, 'warn');
     if (!lesson) maybeStartFirstLesson(slug, tree!, ctx, true);
     store.touch(slug);
+    publish(slug);
     return { stage: tree!.stage, nodes: tree!.nodes.length };
   }, { slug, waitOnLimit: true });
 }

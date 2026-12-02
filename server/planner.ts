@@ -2,6 +2,7 @@ import { runAgent, parseJson } from './agent.js';
 import type { JobCtx } from './jobs.js';
 import { store } from './store.js';
 import { currentMode } from './usage.js';
+import { VERIFY_UPFRONT } from './config.js';
 import { PlannerOutput, normalizeNodes, buildTree } from './tree.js';
 import type { CourseMeta } from './types.js';
 
@@ -81,8 +82,8 @@ export async function planTree(slug: string, ctx: JobCtx, onEarlyFirst?: (node: 
     const r = await runAgent({
       role: 'planner',
       // Every mode plans the same, complete path: modes only change how the app does its work.
-      // Lean additionally asks for suggested sources per step, so on-demand checks are cheap.
-      systemExtra: mode === 'lean'
+      // When steps are checked as you go, ask for suggested sources per step so those checks are cheap.
+      systemExtra: !VERIFY_UPFRONT || mode === 'lean'
         ? 'For EVERY node also include "candidateSources": 2 or 3 URLs of well-known, stable, reputable pages from different organisations that teach that node, only URLs you are highly confident exist exactly as written (they will be loaded and checked).'
         : undefined,
       prompt: courseContext(meta) + (lastErr ? `\n\nYour previous answer was invalid: ${lastErr}. Return valid JSON only.` : ''),

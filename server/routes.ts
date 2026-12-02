@@ -31,6 +31,9 @@ import { startPipeline, firstNodeId, checkAhead } from './pipeline.js';
 import { getSettings, saveSettings, getLimits, readUsage, summarize, type Mode } from './usage.js';
 import { runningJob, cancelCourseJobs } from './jobs.js';
 import type { CourseMeta } from './types.js';
+import { VERIFY_UPFRONT } from './config.js';
+import { findMatches, instantiate } from './library.js';
+import { allowedMode, assertCanAsk, assertCanCreateCourse, assertMode, recordAsk, recordCourseCreated, usage as planUsage } from './plans.js';
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -56,20 +59,41 @@ api.post('/clarify', wrap(async (req, res) => {
   res.json({ questions });
 }));
 
+/** Ready-made courses in the shared library that match this request. */
+api.post('/library/match', wrap((req, res) => {
+  const topic = str(req.body.topic, 300);
+  if (topic.length < 3) return res.json({ matches: [] });
+  const mode = allowedMode((['lean', 'balanced', 'full'].includes(req.body.mode) ? req.body.mode : getSettings().mode) as Mode);
+  // Only what the chooser shows: never the publishing course's slug or original wording.
+  res.json({ matches: findMatches(topic, parseProfile(req.body.profile), mode).slice(0, 3)
+    .map(({ id, title, goalStatement, nodeCount, verified, lessons, level, mode, uses }) => ({ id, title, goalStatement, nodeCount, verified, lessons, level, mode, uses })) });
+}));
+
 api.post('/courses', wrap((req, res) => {
   const topic = str(req.body.topic, 300);
   if (!topic) return res.status(400).json({ error: 'Topic is required.' });
   const now = new Date().toISOString();
-  const meta: CourseMeta = {
-    slug: store.uniqueSlug(topic), topic,
+  const base = {
+    topic,
     level: str(req.body.level), goal: str(req.body.goal), timeAvailable: str(req.body.timeAvailable),
     profile: parseProfile(req.body.profile),
-    mode: (['lean', 'balanced', 'full'].includes(req.body.mode) ? req.body.mode : getSettings().mode) as Mode,
+    mode: allowedMode((['lean', 'balanced', 'full'].includes(req.body.mode) ? req.body.mode : getSettings().mode) as Mode),
     clarifications: Array.isArray(req.body.clarifications)
       ? req.body.clarifications.slice(0, 3).map((c: any) => ({ question: str(c.question), answer: str(c.answer) })) : [],
-    createdAt: now, updatedAt: now,
   };
+  // From the shared library: ready now, nearly free, and never counted against the plan.
+  const libraryId = str(req.body.libraryId, 200);
+  if (libraryId) {
+    const meta = instantiate(libraryId, base);
+    const tree = store.tree(meta.slug)!;
+    const first = firstNodeId(tree);
+    if (first) startJob('lesson', `lesson-${meta.slug}-${first}`, ctx => generateLesson(meta.slug, first, ctx), { slug: meta.slug, waitOnLimit: true });
+    return res.json({ slug: meta.slug, jobId: null });
+  }
+  assertCanCreateCourse();
+  const meta: CourseMeta = { ...base, slug: store.uniqueSlug(topic), createdAt: now, updatedAt: now };
   store.saveMeta(meta);
+  recordCourseCreated();
   const jobId = startPipeline(meta.slug);
   res.json({ slug: meta.slug, jobId });
 }));
@@ -80,7 +104,8 @@ api.get('/courses/:slug', wrap((req, res) => {
   const tree = store.tree(meta.slug);
   const fid = tree ? firstNodeId(tree) : null;
   const firstLesson = fid ? { nodeId: fid, title: tree!.nodes.find(n => n.id === fid)!.title, ready: !!store.lesson(meta.slug, fid), jobId: runningJob(`lesson-${meta.slug}-${fid}`) } : null;
-  res.json({ meta, tree, progress: store.progress(meta.slug), jobId: runningJob(`pipeline-${meta.slug}`), dueCount: dueConcepts(meta.slug).length, firstLesson });
+  const asYouGo = tree?.validation ? tree.validation.mode === 'on-demand' : (!VERIFY_UPFRONT || (meta.mode ?? getSettings().mode) === 'lean');
+  res.json({ meta, tree, progress: store.progress(meta.slug), jobId: runningJob(`pipeline-${meta.slug}`), dueCount: dueConcepts(meta.slug).length, firstLesson, asYouGo });
 }));
 
 api.post('/courses/:slug/pipeline', wrap((req, res) => {
@@ -163,6 +188,8 @@ api.post('/courses/:slug/threads', wrap((req, res) => {
   const selection = str(b.selection, 4000);
   if (!selection) return res.status(400).json({ error: 'Select some text first.' });
   if (action === 'ask' && !str(b.question)) return res.status(400).json({ error: 'Type a question.' });
+  assertCanAsk();
+  recordAsk();
   const t = createThread(slug, { nodeId: str(b.nodeId, 100), action, selection, context: str(b.context, 6000), origin: str(b.origin, 100) || 'lesson', parentId: str(b.parentId, 100) || undefined });
   const jobId = startJob('thread', `thread-${t.id}`, ctx => runThreadTurn(slug, t.id, action, str(b.question, 2000) || undefined, ctx), { slug });
   res.json({ thread: t, jobId });
@@ -175,6 +202,8 @@ api.post('/courses/:slug/threads/:id/messages', wrap((req, res) => {
   const content = str(req.body?.content, 2000);
   const action = (ACTIONS.includes(req.body?.action) ? req.body.action : 'ask') as Action;
   if (action === 'ask' && !content) return res.status(400).json({ error: 'Type a follow-up.' });
+  assertCanAsk();
+  recordAsk();
   const jobId = startJob('thread', `thread-${id}`, ctx => runThreadTurn(slug, id, action, content || undefined, ctx), { slug });
   res.json({ jobId });
 }));
@@ -262,13 +291,16 @@ api.post('/courses/:slug/nodes/:id/visuals/:key/redraw', wrap((req, res) => {
 }));
 
 // ---------- Usage, limits, modes ----------
-api.get('/settings', (_req, res) => { res.json(getSettings()); });
+api.get('/settings', (_req, res) => { res.json({ ...getSettings(), verifyUpfront: VERIFY_UPFRONT }); });
 api.put('/settings', wrap((req, res) => {
   const mode = req.body?.mode;
   if (!['lean', 'balanced', 'full'].includes(mode)) return res.status(400).json({ error: 'mode must be lean, balanced or full' });
+  assertMode(mode);
   saveSettings({ ...getSettings(), mode });
   res.json(getSettings());
 }));
+/** The pricing plan in force and how much of it is used. */
+api.get('/plan', (_req, res) => { res.json(planUsage()); });
 api.get('/limits', (_req, res) => { res.json(getLimits()); });
 api.get('/courses/:slug/usage', wrap((req, res) => {
   const slug = P(req, 'slug');
@@ -279,6 +311,7 @@ api.put('/courses/:slug/mode', wrap((req, res) => {
   const slug = P(req, 'slug'); const m = store.meta(slug);
   if (!m) return res.status(404).json({ error: 'Course not found' });
   if (!['lean', 'balanced', 'full'].includes(req.body?.mode)) return res.status(400).json({ error: 'Invalid mode' });
+  assertMode(req.body.mode);
   store.saveMeta({ ...m, mode: req.body.mode });
   res.json({ ok: true });
 }));

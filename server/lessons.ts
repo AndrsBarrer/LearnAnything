@@ -8,6 +8,7 @@ import { courseContext } from './planner.js';
 import { coursePath, store, writeText } from './store.js';
 import type { Lesson, TreeNode, Visual } from './types.js';
 import { checkUrl, pMap, siteOf, cachedPageText } from './urlcheck.js';
+import { contributeFrom, takeLesson } from './library.js';
 
 const KINDS = new Set(['svg', 'svg-interactive', 'mermaid']);
 
@@ -90,10 +91,19 @@ export async function generateLesson(slug: string, nodeId: string, ctx: JobCtx, 
 
   let lesson = opts.regenerate ? null : store.lesson(slug, nodeId);
   if (!lesson && node.verification.status === 'pending') {
-    // Lean mode: this step hasn't been checked yet. Check it before writing from its sources.
+    // Steps are checked as you go: this one hasn't been yet. Check it before writing from its sources.
     const { checkNode } = await import('./validate.js');
     const checked = await checkNode(slug, nodeId, ctx, { urgent: true });
     if (checked) Object.assign(node, { verification: checked.verification, sources: checked.sources });
+  }
+  // A course from the shared library takes the step's lesson from it instead of writing one
+  // (its fact-check, just above, came from the library too).
+  if (!lesson && !opts.regenerate) {
+    lesson = takeLesson(slug, nodeId);
+    if (lesson) {
+      ctx.log('This lesson was already written for the shared library: copied, no new writing needed.');
+      ctx.emit({ t: 'progress', phase: 'lesson-saved', lesson });
+    }
   }
   if (!lesson) {
     ctx.emit({ t: 'progress', phase: 'writing' });
@@ -160,6 +170,7 @@ export async function generateLesson(slug: string, nodeId: string, ctx: JobCtx, 
     });
   }
   lesson = store.lesson(slug, nodeId) ?? lesson;
+  contributeFrom(slug);
   return lesson;
 }
 

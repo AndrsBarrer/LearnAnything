@@ -7,7 +7,7 @@ import { usagePanel } from '../usage';
 import { computeStates, currentNode } from '../../../server/state';
 import type { CourseMeta, Progress, Tree, TreeNode, NodeState } from '../../../server/types';
 
-interface CourseData { meta: CourseMeta; tree: Tree | null; progress: Progress; jobId: string | null; dueCount: number;
+interface CourseData { meta: CourseMeta; tree: Tree | null; progress: Progress; jobId: string | null; dueCount: number; asYouGo?: boolean;
   firstLesson: { nodeId: string; title: string; ready: boolean; jobId: string | null } | null }
 
 const STATE_LABEL: Record<NodeState, string> = { locked: 'Locked', available: 'Ready to start', 'in-progress': 'In progress', mastered: 'Mastered' };
@@ -15,7 +15,7 @@ const domain = (u: string) => { try { return new URL(u).hostname.replace(/^www\.
 
 export function verificationBadge(n: TreeNode, onDemand = false) {
   const s = n.verification.status;
-  if (s === 'pending' && onDemand) return h('span', { class: 'badge badge-pending', title: 'Lean mode checks each step when you reach it' }, icon('shield', 13), 'Not checked yet');
+  if (s === 'pending' && onDemand) return h('span', { class: 'badge badge-pending', title: 'Each step is checked against two sources when you reach it' }, icon('shield', 13), 'Not checked yet');
   if (s === 'verified') return h('span', { class: 'badge badge-verified', title: `${n.sources.length} independent sources that loaded` }, icon('shieldCheck', 13), `Verified · ${n.sources.length} sources`);
   if (s === 'pending') return h('span', { class: 'badge badge-pending' }, 'Checking…');
   return h('span', { class: 'badge badge-unverified', title: 'Not confirmed by 2 independent sources that loaded' }, icon('alert', 13), 'Unverified');
@@ -157,10 +157,10 @@ export async function renderCourse(slug: string) {
     if (v?.mode === 'on-demand') {
       const checked = t.nodes.filter(n => n.verification.status !== 'pending');
       side.replaceChildren(
-        h('div', { class: 'eyebrow' }, 'Fact-check · Lean mode'),
+        h('div', { class: 'eyebrow' }, 'Fact-check · as you go'),
         h('h2', {}, 'Checked as you go'),
         h('p', { class: 'summary' }, `${checked.filter(n => n.verification.status === 'verified').length} verified · ${t.nodes.length - checked.length} not checked yet.`),
-        h('p', { class: 'stat' }, 'Each step is checked against two independent sources when you reach it, and the next steps are checked while you study. The overall structure isn’t cross-checked in this mode.'),
+        h('p', { class: 'stat' }, 'Each step is checked against two independent sources when you reach it, and the next steps are checked while you study. Steps you never open aren’t checked, and the overall structure isn’t cross-checked until you check the whole path.'),
         h('div', { style: 'margin-top:20px' }, h('button', { class: 'btn', onclick: async () => {
           if (!confirm('Check every step now? This uses noticeably more of your plan.')) return;
           const { jobId } = await api(`/courses/${slug}/pipeline`, { body: { full: true } }); showPipeline(jobId);
@@ -191,8 +191,8 @@ export async function renderCourse(slug: string) {
 
   /** Live view of planning + validation. */
   function showPipeline(jobId: string) {
-    const lean = (data.meta.mode ?? 'balanced') === 'lean';
-    const steps = (lean ? [['Draft', 'Map the steps'], ['Verify step 1', 'Check its sources'], ['Ready', 'Later steps checked as you go']]
+    const asYouGo = data.tree?.validation ? data.tree.validation.mode === 'on-demand' : data.asYouGo !== false;
+    const steps = (asYouGo ? [['Draft', 'Map the steps'], ['Verify step 1', 'Check its sources'], ['Ready', 'Later steps checked as you go']]
       : [['Draft', 'Map the steps'], ['Verify', 'Check sources'], ['Correct', 'Fix issues'], ['Ready', '']]) as readonly (readonly [string, string])[];
     const stepEls = steps.map(([t, d]) => h('div', { class: 'step' }, h('b', {}, t), d));
     const setStep = (i: number) => stepEls.forEach((s, j) => { s.classList.toggle('done', j < i); s.classList.toggle('active', j === i); });
@@ -265,7 +265,7 @@ export async function renderCourse(slug: string) {
         if (e.phase === 'paused') status.replaceChildren(h('div', { class: 'callout warn', style: 'width:100%' }, icon('clock', 18), h('span', {}, `Your Claude usage limit was reached. Paused until ${new Date(e.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}; it will continue automatically. You can close this page.`)));
         if (e.phase === 'resumed') setStatus('Resumed…');
         if (e.phase === 'first-lesson') showFirst({ nodeId: e.nodeId, title: e.title, ready: false, jobId: e.jobId });
-        if (e.phase === 'planned') { planner.style.display = 'none'; setStep(1); setStatus(lean ? `Drafted ${e.nodes} steps. Checking step 1 against real sources…` : `Drafted ${e.nodes} steps. Now checking each one against real sources…`); }
+        if (e.phase === 'planned') { planner.style.display = 'none'; setStep(1); setStatus(asYouGo ? `Drafted ${e.nodes} steps. Checking step 1 against real sources…` : `Drafted ${e.nodes} steps. Now checking each one against real sources…`); }
         if (e.phase === 'round') {
           setStep(1); setStatus(e.round > 1 ? `Re-checking what changed (round ${e.round})…` : 'Checking each step against real sources…');
           for (const v of e.validators) {

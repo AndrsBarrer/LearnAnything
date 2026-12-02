@@ -147,6 +147,10 @@ label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); 
 .clarify { border-top: 1px solid var(--line); margin-top: var(--s3); padding: var(--s5) var(--s3) var(--s2); display: grid; gap: var(--s5); animation: rise .35s var(--ease); }
 .clarify .intro { font: italic 400 16px/1.4 var(--serif); color: var(--muted); }
 .clarify .q-label { font: 500 17px/1.4 var(--serif); color: var(--ink); margin-bottom: var(--s2); }
+.library-match { display: grid; gap: var(--s2); justify-items: start; padding: var(--s4); border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.library-match h3 { font: 500 20px/1.25 var(--serif); letter-spacing: -.01em; }
+.library-match .goal { font-size: 13.5px; color: var(--muted); }
+.library-match .btn { margin-top: var(--s2); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s2); }
 .chip { border: 1px solid var(--line-2); border-radius: var(--pill); padding: 6px var(--s3); font-size: 13px; cursor: pointer; background: var(--card); color: var(--ink-2); transition: all .15s; }
 .chip:hover { border-color: var(--faint); color: var(--ink); }

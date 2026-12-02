@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
-export const DATA_DIR = path.join(ROOT, 'data');
+export const DATA_DIR = process.env.LEARN_DATA_DIR ? path.resolve(process.env.LEARN_DATA_DIR) : path.join(ROOT, 'data');
 export const PROMPTS_DIR = path.join(ROOT, 'prompts');
 export const STYLE_GUIDE_PATH = path.join(ROOT, 'docs', 'style-guide.md');
 export const AGENT_CWD = path.join(DATA_DIR, '.agent-scratch');
@@ -28,7 +28,7 @@ const MODELS: Record<'lean' | 'balanced' | 'full', Record<string, string>> = {
     diagram: SONNET, 'diagram-review': HAIKU, highlight: SONNET, quiz: SONNET, grader: HAIKU, remediation: SONNET, smoke: HAIKU },
 };
 
-let local: { models?: Record<string, string>; validatorConcurrency?: number } = {};
+let local: { models?: Record<string, string>; validatorConcurrency?: number; verifyUpfront?: boolean; plan?: string; library?: boolean } = {};
 try {
   local = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.local.json'), 'utf8'));
 } catch {}
@@ -42,5 +42,16 @@ export const CONCURRENCY = {
   balanced: { validators: 3, diagrams: 2 },
   full: { validators: local.validatorConcurrency ?? 4, diagrams: 3 },
 };
+/**
+ * Every mode checks each step when the learner reaches it (and the next few in the background).
+ * Learners open about a third of a course's lessons, so checking the whole path up front mostly
+ * pays for steps nobody reads. Set {"verifyUpfront": true} in config.local.json to check the
+ * whole path up front in Balanced and Full mode instead (the reconciler also fixes the structure).
+ */
+export const VERIFY_UPFRONT = local.verifyUpfront === true;
+/** Pricing plan whose limits are enforced: "personal" (default, no limits), "pro" or "unlimited". */
+export const PLAN_ID = local.plan ?? process.env.LEARN_PLAN ?? 'personal';
+/** Shared course library: reuse finished courses for matching requests. On unless set to false. */
+export const LIBRARY_ENABLED = local.library !== false;
 export const VALIDATOR_CONCURRENCY = local.validatorConcurrency ?? 4;
 export const NODES_PER_VALIDATOR = 3;

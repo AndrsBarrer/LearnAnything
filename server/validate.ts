@@ -9,6 +9,7 @@ import { coursePath, store, writeJson } from './store.js';
 import { buildTree, normalizeNodes, PlannerNode } from './tree.js';
 import type { Source, Tree, TreeNode } from './types.js';
 import { checkUrl, pMap, siteOf, cachedPageText } from './urlcheck.js';
+import { contributeFrom, takeVerification } from './library.js';
 
 const MAX_ROUNDS = 2;
 const MIN_SOURCES = 2;
@@ -320,6 +321,16 @@ export function checkNode(slug: string, id: string, ctx: JobCtx, opts: { urgent?
       const node = tree?.nodes.find(n => n.id === id);
       if (!tree || !node) return null;
       if (node.verification.status !== 'pending' && !(opts.force && node.verification.status === 'unverified')) return node;
+      // Already checked for the shared library: reuse that check.
+      const shared = node.verification.status === 'pending' ? takeVerification(slug, id) : null;
+      if (shared) {
+        const fresh = store.tree(slug)!;
+        const target = fresh.nodes.find(n => n.id === id);
+        if (target) { Object.assign(target, shared); store.saveTree(slug, fresh); }
+        ctx.log(`“${node.title}”: ${shared.verification.status} (checked earlier for the shared library).`);
+        ctx.emit({ t: 'progress', phase: 'checked', nodeId: id, status: shared.verification.status });
+        return target ?? node;
+      }
       const context = courseContext(store.meta(slug)!);
       ctx.emit({ t: 'progress', phase: 'checking', nodeId: id, title: node.title });
       ctx.log(`Checking “${node.title}” against real sources…`);
@@ -360,6 +371,7 @@ export function checkNode(slug: string, id: string, ctx: JobCtx, opts: { urgent?
       if (target) { target.verification = node.verification; target.sources = node.sources; store.saveTree(slug, fresh); }
       ctx.emit({ t: 'progress', phase: 'checked', nodeId: id, status: node.verification.status });
       ctx.log(`“${node.title}”: ${node.verification.status}.`);
+      contributeFrom(slug);
       return target ?? node;
     })().finally(() => setTimeout(() => inflight.delete(key), 1000)));
   }

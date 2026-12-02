@@ -64,6 +64,8 @@ export interface CourseMeta {
   clarifications?: { question: string; answer: string }[];
   profile?: LearnerProfile;
   mode?: 'lean' | 'balanced' | 'full';
+  /** Linked shared-library entry: 'source' published it, 'copy' was created from it. */
+  library?: { id: string; role: 'source' | 'copy' };
   createdAt: string;
   updatedAt: string;
 }

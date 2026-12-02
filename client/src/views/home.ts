@@ -5,6 +5,9 @@ import { h, errorBox, spinner, toast, fmtMinutes, stagger } from '../util';
 import { icon } from '../icons';
 import { profilePanel } from '../sliders';
 
+interface LibraryMatch { id: string; title: string; goalStatement: string; nodeCount: number; verified: number; lessons: number; level: string; mode: string }
+interface PlanUsage { plan: { label: string }; newCourses: { used: number; limit: number | null } }
+
 const SUGGESTIONS = ['How transformers work', 'Bayesian statistics', 'The French Revolution', 'Music theory for guitar', 'Rust ownership & borrowing', 'How vaccines train immunity'];
 const STATE_COLOR: Record<string, string> = { mastered: 'var(--sage)', 'in-progress': 'var(--ochre)', available: 'var(--sky)', locked: 'var(--line-2)' };
 
@@ -78,15 +81,19 @@ export async function renderHome() {
 
   let questions: { id: string; question: string; options?: string[] }[] | null = null;
   const answers: Record<string, HTMLInputElement> = {};
+  // Shared library: offer a ready-made course for this topic and level before building one.
+  let custom = false;
 
   const autosize = () => { topic.style.height = 'auto'; topic.style.height = `${topic.scrollHeight}px`; };
   topic.addEventListener('input', () => {
     autosize();
     clearTimeout(dimsTimer); dimsTimer = window.setTimeout(loadDims, 900);
-    if (questions) { questions = null; clarifyBox.replaceChildren(); go.replaceChildren('Begin', icon('arrowRight', 16)); }
+    if (questions || custom) { questions = null; custom = false; clarifyBox.replaceChildren(); go.replaceChildren('Begin', icon('arrowRight', 16)); }
   });
   topic.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
-  topic.addEventListener('blur', () => { clearTimeout(dimsTimer); loadDims(); });
+  // While a library course is offered, don't start the sliders on blur: they'd load above the
+  // offer and move its button out from under the click.
+  topic.addEventListener('blur', () => { clearTimeout(dimsTimer); if (!custom) loadDims(); });
 
   const form = h('form', {
     class: 'composer',
@@ -97,6 +104,16 @@ export async function renderHome() {
       clearTimeout(dimsTimer);
       const base = { topic: topic.value, goal: fields.note.value, timeAvailable: fields.time.value, profile: panel.profile() };
       try {
+        if (!custom && questions === null) {
+          const { matches } = await api<{ matches: LibraryMatch[] }>('/library/match', { body: base }).catch(() => ({ matches: [] as LibraryMatch[] }));
+          if (matches.length) {
+            renderLibrary(matches, base);
+            go.replaceChildren('Build one just for me', icon('arrowRight', 16));
+            go.removeAttribute('disabled');
+            custom = true;
+            return;
+          }
+        }
         if (questions === null) {
           status.replaceChildren(spinner('One moment…'));
           const pre = prefetch?.topic === topic.value.trim() ? await prefetch.p : null;
@@ -126,6 +143,26 @@ export async function renderHome() {
     h('div', { class: 'composer-row' },
       chipFor('time', 'Time', 'clock'), chipFor('note', 'Add a note', 'pen'),
       h('span', { class: 'spacer' }), go));
+
+  function renderLibrary(matches: LibraryMatch[], base: Record<string, unknown>) {
+    const start = (m: LibraryMatch) => async (e: Event) => {
+      const b = e.currentTarget as HTMLButtonElement; b.disabled = true; go.setAttribute('disabled', '');
+      try {
+        const { slug } = await api('/courses', { body: { ...base, libraryId: m.id } });
+        location.hash = `#/c/${slug}`;
+      } catch (err) { b.disabled = false; go.removeAttribute('disabled'); status.replaceChildren(errorBox((err as Error).message)); }
+    };
+    const box = h('div', { class: 'clarify' },
+      h('div', { class: 'intro' }, 'A fact-checked course for this already exists'),
+      ...matches.map(m => h('div', { class: 'library-match' },
+        h('div', { class: 'eyebrow' }, `${m.nodeCount} steps · ${m.verified} verified · ${m.lessons} lesson${m.lessons === 1 ? '' : 's'} ready · ${m.level.replace(/-/g, ' ')}`),
+        h('h3', {}, m.title),
+        m.goalStatement ? h('div', { class: 'goal' }, m.goalStatement) : '',
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: start(m) }, 'Start this course, ready now', icon('arrowRight', 16)))),
+      h('p', { class: 'stat' }, 'Shared courses open instantly and don’t count toward your plan. Or build one around your own answers and goals.'));
+    clarifyBox.replaceChildren(stagger(box));
+    requestAnimationFrame(() => form.scrollIntoView({ behavior: 'smooth', block: 'end' }));
+  }
 
   function renderQuestions() {
     const box = h('div', { class: 'clarify' }, h('div', { class: 'intro' }, 'Quick questions (optional)'));
@@ -165,7 +202,12 @@ export async function renderHome() {
   const loadCourses = async () => {
     try {
       const courses = await api<any[]>('/courses');
-      shelf.querySelector('.shelf-head .stat')!.textContent = courses.length ? `${courses.length} course${courses.length > 1 ? 's' : ''}` : '';
+      const plan = await api<PlanUsage>('/plan').catch(() => null);
+      const limit = plan?.newCourses.limit;
+      shelf.querySelector('.shelf-head .stat')!.textContent = [
+        courses.length ? `${courses.length} course${courses.length > 1 ? 's' : ''}` : '',
+        plan && limit != null ? `${plan.plan.label}: ${Math.max(0, limit - plan.newCourses.used)} of ${limit} new courses left this month` : '',
+      ].filter(Boolean).join(' · ');
       if (!courses.length) return grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'Your courses will live here.'));
       grid.replaceChildren(...courses.map(c => {
         const pct = c.nodeCount ? c.mastered / c.nodeCount : 0;

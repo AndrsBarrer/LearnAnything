@@ -4,9 +4,9 @@ import { icon } from './icons';
 
 export type Mode = 'lean' | 'balanced' | 'full';
 export const MODE_INFO: Record<Mode, { label: string; tip: string }> = {
-  lean: { label: 'Lean', tip: 'For Claude Pro: same full path, but no Opus, each step is checked when you reach it, and 1 diagram per lesson.' },
-  balanced: { label: 'Balanced', tip: 'Same full path. Opus only for writing lessons, up to 3 diagrams, everything checked up front.' },
-  full: { label: 'Full', tip: 'For Claude Max: same full path, strongest models everywhere, 2–5 visually reviewed diagrams, full fact-check up front.' },
+  lean: { label: 'Lean', tip: 'Same full path. No Opus, quick checks only for each step as you reach it, and 1 diagram per lesson.' },
+  balanced: { label: 'Balanced', tip: 'Same full path. Opus only for writing lessons, up to 3 diagrams, each step fact-checked (thoroughly if needed) as you reach it.' },
+  full: { label: 'Full', tip: 'Same full path. Strongest models everywhere, 2–5 visually reviewed diagrams, each step fact-checked thoroughly as you reach it.' },
 };
 
 /** Segmented Lean / Balanced / Full control. */
