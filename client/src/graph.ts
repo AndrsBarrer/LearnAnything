@@ -162,7 +162,11 @@ export function renderGraph(container: HTMLElement, tree: Tree, states: Record<s
     e.preventDefault();
     const r = svg.getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
-    const nk = Math.min(2.5, Math.max(0.2, k * Math.exp(-e.deltaY * 0.0015)));
+    // A trackpad pinch arrives as a ctrl+wheel with small deltas (scale = e^(-deltaY/100)),
+    // so it gets a bigger factor than scrolling to follow the fingers. Line/page modes are Firefox mice.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1);
+    const step = Math.max(-0.3, Math.min(0.3, -dy * (e.ctrlKey ? 0.01 : 0.0015)));
+    const nk = Math.min(2.5, Math.max(0.2, k * Math.exp(step)));
     tx = mx - ((mx - tx) * nk) / k; ty = my - ((my - ty) * nk) / k; k = nk; apply();
   };
   let drag: { x: number; y: number; tx: number; ty: number; moved: boolean } | null = null;
